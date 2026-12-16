@@ -164,8 +164,14 @@ export function MatteCeramicMonolith() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.setClearColor(0x000000, 0);
-    container.innerHTML = '';
+    container.replaceChildren();
     container.appendChild(renderer.domElement);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglFailed(true);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
@@ -266,16 +272,19 @@ export function MatteCeramicMonolith() {
     };
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
-    const resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      const w = Math.max(entry.contentRect.width, 1);
-      const h = Math.max(entry.contentRect.height, 1);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
-    resizeObserver.observe(container);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver((entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            const w = Math.max(entry.contentRect.width, 1);
+            const h = Math.max(entry.contentRect.height, 1);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+          })
+        : null;
+    resizeObserver?.observe(container);
 
     const clock = new THREE.Clock();
     let frameId = 0;
@@ -316,7 +325,8 @@ export function MatteCeramicMonolith() {
     return () => {
       window.cancelAnimationFrame(frameId);
       window.removeEventListener('pointermove', onPointerMove);
-      resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      resizeObserver?.disconnect();
       sceneRefs.current = null;
 
       orbGeo.dispose();

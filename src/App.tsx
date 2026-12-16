@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Lenis from 'lenis';
 import { ContactSection } from './components/ContactSection';
 import { CustomCursor } from './components/CustomCursor';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExperienceSection } from './components/ExperienceSection';
 import { Hero } from './components/Hero';
 import { MetricsMarquee } from './components/MetricsMarquee';
@@ -75,7 +76,9 @@ function PortfolioShell() {
 export default function App() {
   return (
     <ThemeProvider>
-      <PortfolioShell />
+      <ErrorBoundary>
+        <PortfolioShell />
+      </ErrorBoundary>
     </ThemeProvider>
   );
 }
