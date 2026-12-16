@@ -15,12 +15,15 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
       if (e.key === 'Escape') onClose();
     };
 
-    const previousOverflow = document.body.style.overflow;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = previousOverflow;
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousHtmlOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [project, onClose]);
@@ -32,6 +35,7 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="project-modal-title"
+      data-lenis-prevent
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
     >
       {/* Backdrop */}
@@ -43,7 +47,11 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
 
       {/* Modal Sheet */}
       <div
-        className="relative z-10 max-h-[88vh] w-full max-w-3xl overflow-y-auto border hairline-strong p-6 shadow-2xl sm:p-8"
+        data-lenis-prevent
+        data-lenis-prevent-wheel
+        data-lenis-prevent-touch
+        onWheel={(e) => e.stopPropagation()}
+        className="relative z-10 max-h-[88vh] w-full max-w-3xl overflow-y-auto overscroll-contain border hairline-strong p-6 shadow-2xl sm:p-8"
         style={{ backgroundColor: 'var(--bg-card-solid)', color: 'var(--text-primary)' }}
       >
         <div className="flex items-start justify-between gap-4 border-b hairline-border pb-4">

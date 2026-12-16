@@ -166,6 +166,39 @@ export function ContactSection() {
           {/* Direct Channels */}
           <div className="flex flex-col justify-between lg:col-span-5">
             <div>
+              {/* Architectural Portrait Header */}
+              <div className="mb-8 flex items-center gap-5 border-b hairline-border pb-8">
+                <div
+                  className="aspect-[4/5] w-28 shrink-0 overflow-hidden border hairline-border sm:w-32"
+                  style={{
+                    background:
+                      theme === 'dark'
+                        ? 'radial-gradient(circle at 50% 28%, #26262e 0%, #111116 68%, #09090c 100%)'
+                        : 'radial-gradient(circle at 50% 28%, #f2f0ea 0%, #dfdcd3 70%, #d2cec4 100%)',
+                  }}
+                >
+                  <img
+                    src={profile.portraitPath}
+                    alt={profile.name}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover object-top"
+                  />
+                </div>
+
+                <div>
+                  <p className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-xl">
+                    {profile.name}
+                  </p>
+                  <p className="mt-1 font-serif-editorial text-sm italic text-[var(--text-secondary)] sm:text-base">
+                    Edge AI &amp; Full-Stack Developer
+                  </p>
+                  <p className="font-mono-tech mt-2 text-[11px] tracking-wider text-[var(--text-muted)]">
+                    {profile.location}
+                  </p>
+                </div>
+              </div>
+
               <h3 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
                 Open for Edge AI, GenAI &amp; Full-Stack Opportunities.
               </h3>

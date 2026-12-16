@@ -82,6 +82,7 @@ export const portfolioData = {
     timezone: 'Asia/Kolkata',
     email: 'shaileshkrrish@gmail.com',
     resumePath: '/Shailesh_Kumar_Resume.pdf',
+    portraitPath: '/shailesh-portrait.png',
   },
   socials: {
     linkedin: 'https://www.linkedin.com/in/shailesh-kumar-6a43971b5/',

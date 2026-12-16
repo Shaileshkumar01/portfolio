@@ -26,6 +26,7 @@ function PortfolioShell() {
     const lenis = new Lenis({
       duration: 1.15,
       smoothWheel: true,
+      prevent: (node) => Boolean(node.closest('[data-lenis-prevent], [role="dialog"]')),
     });
     lenisRef.current = lenis;
 
