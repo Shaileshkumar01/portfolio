@@ -13,13 +13,13 @@ import {
 } from './_shared.js';
 
 const GEMINI_MODELS = [
-  'gemini-3.8-flash',
-  'gemini-3.8-flash-lite',
-  'gemini-3.5-flash',
+  'gemini-flash-latest',
   'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-3-flash-preview',
 ] as const;
 
-let cachedDiscoveredModel: string | null = null;
+let cachedWorkingModel: string | null = null;
 
 const SAVE_VISITOR_LEAD_DECLARATION = {
   name: 'save_visitor_lead',
@@ -77,8 +77,23 @@ interface GeminiApiResponse {
   error?: { message?: string };
 }
 
-async function discoverFlashModel(apiKey: string): Promise<string | null> {
-  if (cachedDiscoveredModel) return cachedDiscoveredModel;
+const NON_TEXT_MODEL_RE =
+  /(tts|audio|image|imagen|veo|embedding|aqa|bison|gecko|robotics|computer-use|live)/i;
+
+function scoreTextModel(id: string): number {
+  const lower = id.toLowerCase();
+  const isPreview = /(preview|exp)/i.test(lower);
+  const verMatch = lower.match(/gemini-(\d+(?:\.\d+)?)/);
+  const version = verMatch ? Number.parseFloat(verMatch[1]) : 0;
+
+  if (lower === 'gemini-flash-latest') return 10_000;
+  if (lower.includes('flash') && !isPreview) return 5_000 + version * 100;
+  if (lower.includes('flash')) return 3_000 + version * 100;
+  if (!isPreview) return 1_500 + version * 100;
+  return 500 + version * 100;
+}
+
+async function discoverTextModels(apiKey: string): Promise<string[]> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 8_000);
 
@@ -87,23 +102,28 @@ async function discoverFlashModel(apiKey: string): Promise<string | null> {
       headers: { 'x-goog-api-key': apiKey },
       signal: controller.signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) return [];
 
     const data = (await response.json()) as {
       models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
     };
-    const match = data.models?.find(
-      (m) =>
-        typeof m.name === 'string' &&
-        m.name.includes('flash') &&
-        Array.isArray(m.supportedGenerationMethods) &&
-        m.supportedGenerationMethods.includes('generateContent')
-    );
-    if (!match?.name) return null;
-    cachedDiscoveredModel = match.name.replace(/^models\//, '');
-    return cachedDiscoveredModel;
+
+    const candidates = (data.models ?? [])
+      .filter(
+        (m): m is { name: string; supportedGenerationMethods: string[] } =>
+          typeof m.name === 'string' &&
+          m.name.includes('gemini') &&
+          !NON_TEXT_MODEL_RE.test(m.name) &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => m.name.replace(/^models\//, ''));
+
+    const unique = Array.from(new Set(candidates));
+    unique.sort((a, b) => scoreTextModel(b) - scoreTextModel(a));
+    return unique.slice(0, 6);
   } catch {
-    return null;
+    return [];
   } finally {
     clearTimeout(timeoutId);
   }
@@ -145,7 +165,11 @@ async function invokeGeminiModel(
     }
 
     const errMsg = `${model} HTTP ${response.status}: ${data.error?.message || 'unknown'}`;
-    const retryable = response.status === 404 || response.status === 429 || response.status >= 500;
+    const retryable =
+      response.status === 400 ||
+      response.status === 404 ||
+      response.status === 429 ||
+      response.status >= 500;
     return { ok: false, retryable, error: errMsg };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
@@ -163,28 +187,33 @@ async function invokeGeminiModel(
 
 async function callGemini(apiKey: string, contents: GeminiContent[]): Promise<GeminiApiResponse> {
   let lastError = 'Gemini request failed';
-  let saw404 = false;
 
-  const candidates = cachedDiscoveredModel
-    ? [cachedDiscoveredModel, ...GEMINI_MODELS.filter((m) => m !== cachedDiscoveredModel)]
+  const candidates = cachedWorkingModel
+    ? [cachedWorkingModel, ...GEMINI_MODELS.filter((m) => m !== cachedWorkingModel)]
     : [...GEMINI_MODELS];
 
   for (const model of candidates) {
     const attempt = await invokeGeminiModel(apiKey, model, contents);
-    if (attempt.ok) return attempt.data;
+    if (attempt.ok) {
+      cachedWorkingModel = model;
+      return attempt.data;
+    }
 
     lastError = attempt.error;
-    if (lastError.includes('HTTP 404')) saw404 = true;
     if (!attempt.retryable) throw new Error(lastError);
   }
 
-  if (saw404) {
-    const discovered = await discoverFlashModel(apiKey);
-    if (discovered && !candidates.includes(discovered)) {
-      const retry = await invokeGeminiModel(apiKey, discovered, contents);
-      if (retry.ok) return retry.data;
-      lastError = retry.error;
+  const discovered = await discoverTextModels(apiKey);
+  for (const model of discovered) {
+    if (candidates.includes(model)) continue;
+    const attempt = await invokeGeminiModel(apiKey, model, contents);
+    if (attempt.ok) {
+      cachedWorkingModel = model;
+      return attempt.data;
     }
+
+    lastError = attempt.error;
+    if (!attempt.retryable) throw new Error(lastError);
   }
 
   throw new Error(lastError);
