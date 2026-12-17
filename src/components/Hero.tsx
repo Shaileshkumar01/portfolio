@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { ArrowDownRight, BookOpen, FileDown, Github, Linkedin, Mail } from 'lucide-react';
 import { portfolioData } from '../data/portfolio';
 import { ErrorBoundary } from './ErrorBoundary';
-import { MatteCeramicMonolith } from './MatteCeramicMonolith';
+import { AstronautHologram } from './AstronautHologram';
 
 export function Hero() {
   const { profile, socials } = portfolioData;
@@ -22,14 +22,14 @@ export function Hero() {
         }}
       />
 
-      {/* Matte Ceramic Monolith 3D */}
+      {/* 3D Astronaut Helmet Dust Hologram */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center opacity-85 lg:left-[26%]"
+        className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center opacity-100 lg:left-[26%]"
       >
-        <div className="h-[360px] w-[360px] sm:h-[500px] sm:w-[500px] lg:h-[620px] lg:w-[620px]">
+        <div className="h-[380px] w-[380px] sm:h-[520px] sm:w-[520px] lg:h-[650px] lg:w-[650px]">
           <ErrorBoundary minimal>
-            <MatteCeramicMonolith />
+            <AstronautHologram />
           </ErrorBoundary>
         </div>
       </div>
