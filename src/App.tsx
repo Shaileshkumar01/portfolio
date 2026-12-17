@@ -7,6 +7,7 @@ import { ExperienceSection } from './components/ExperienceSection';
 import { Hero } from './components/Hero';
 import { MetricsMarquee } from './components/MetricsMarquee';
 import { Navbar } from './components/Navbar';
+import { PortfolioChatbot } from './components/PortfolioChatbot';
 import { ProjectModal } from './components/ProjectModal';
 import { ProjectsSection } from './components/ProjectsSection';
 import { SkillsSection } from './components/SkillsSection';
@@ -69,6 +70,9 @@ function PortfolioShell() {
         </main>
         <ProjectModal project={selectedProject} onClose={() => setSelectedProject(null)} />
       </div>
+      <ErrorBoundary fallback={null}>
+        <PortfolioChatbot />
+      </ErrorBoundary>
       <CustomCursor />
     </>
   );
