@@ -1,5 +1,4 @@
 import type { ServerResponse } from 'node:http';
-import { validateChatMessages, validateLeadPayload } from '../src/utils/leadValidation';
 import {
   SYSTEM_INSTRUCTION,
   attachResponseHelpers,
@@ -8,8 +7,10 @@ import {
   insertLeadToSupabase,
   isSupabaseConfigured,
   readJsonBody,
+  validateChatMessages,
+  validateLeadPayload,
   type ApiRequest,
-} from './_shared';
+} from './_shared.js';
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';

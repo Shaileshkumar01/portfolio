@@ -1,4 +1,4 @@
-import { validateLeadPayload } from '../src/utils/leadValidation';
+import type { ServerResponse } from 'node:http';
 import {
   attachResponseHelpers,
   checkRateLimit,
@@ -6,9 +6,9 @@ import {
   insertLeadToSupabase,
   isSupabaseConfigured,
   readJsonBody,
+  validateLeadPayload,
   type ApiRequest,
-} from './_shared';
-import type { ServerResponse } from 'node:http';
+} from './_shared.js';
 
 export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
   const res = attachResponseHelpers(rawRes);
