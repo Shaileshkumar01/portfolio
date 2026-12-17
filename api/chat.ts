@@ -55,6 +55,8 @@ const SAVE_VISITOR_LEAD_DECLARATION = {
 
 interface GeminiPart {
   text?: string;
+  thought?: boolean;
+  thoughtSignature?: string;
   functionCall?: {
     name?: string;
     args?: Record<string, unknown>;
@@ -63,6 +65,7 @@ interface GeminiPart {
     name: string;
     response: Record<string, unknown>;
   };
+  [key: string]: unknown;
 }
 
 interface GeminiContent {
@@ -270,6 +273,7 @@ export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
 
     if (!fnCallPart?.functionCall) {
       const reply = parts
+        .filter((p) => !p.thought)
         .map((p) => p.text ?? '')
         .join('')
         .trim();
@@ -324,11 +328,16 @@ export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
       }
     }
 
+    const modelParts =
+      candidateContent?.parts && candidateContent.parts.length > 0
+        ? candidateContent.parts
+        : [{ functionCall: fnCallPart.functionCall }];
+
     const followUpContents: GeminiContent[] = [
       ...contents,
       {
         role: 'model',
-        parts: [{ functionCall: fnCallPart.functionCall }],
+        parts: modelParts,
       },
       {
         role: 'user',
@@ -343,19 +352,30 @@ export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
       },
     ];
 
-    const secondTurn = await callGemini(apiKey, followUpContents);
-    const secondParts = secondTurn.candidates?.[0]?.content?.parts ?? [];
-    const reply = secondParts
-      .map((p) => p.text ?? '')
-      .join('')
-      .trim();
+    let reply = '';
+    try {
+      const secondTurn = await callGemini(apiKey, followUpContents);
+      const secondParts = secondTurn.candidates?.[0]?.content?.parts ?? [];
+      reply = secondParts
+        .filter((p) => !p.thought)
+        .map((p) => p.text ?? '')
+        .join('')
+        .trim();
+    } catch (err) {
+      console.warn(
+        '[chat] Follow-up turn fallback:',
+        err instanceof Error ? err.message : 'unknown'
+      );
+    }
+
+    const fallbackReply = leadSaved && leadCheck.ok
+      ? `Got it, ${leadCheck.data.name} — I've saved your details (${leadCheck.data.email}) so Shailesh can follow up with you soon.`
+      : !leadCheck.ok
+        ? leadCheck.error
+        : "I couldn't save your details right now — please email shaileshkrrish@gmail.com directly or use the Leave Info button above.";
 
     return res.status(200).json({
-      reply:
-        reply ||
-        (leadSaved
-          ? "Got it — I've saved your details so Shailesh can follow up with you soon."
-          : 'I could not save your details right now. Please reach out directly at shaileshkrrish@gmail.com.'),
+      reply: reply || fallbackReply,
       leadSaved,
     });
   } catch (err) {

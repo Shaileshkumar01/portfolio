@@ -30,6 +30,20 @@ const INITIAL_MESSAGE: UiMessage = {
     "Hi — I'm Shailesh Kumar's portfolio assistant. Ask me about his projects, internships, research, or leave your contact details for a follow-up.",
 };
 
+function renderMessageText(text: string) {
+  const segments = text.split(/(\*\*[^*]+\*\*)/g);
+  return segments.map((segment, index) => {
+    if (segment.startsWith('**') && segment.endsWith('**') && segment.length > 4) {
+      return (
+        <strong key={index} className="font-semibold">
+          {segment.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={index}>{segment}</span>;
+  });
+}
+
 export function PortfolioChatbot() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'chat' | 'form'>('chat');
@@ -312,7 +326,9 @@ export function PortfolioChatbot() {
                           : undefined
                       }
                     >
-                      <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                      <p className="whitespace-pre-wrap break-words">
+                        {renderMessageText(msg.content)}
+                      </p>
 
                       {msg.leadSaved && (
                         <div className="font-mono-tech mt-2 inline-flex items-center gap-1 border hairline-border px-2 py-0.5 text-[10px] tracking-wider text-[var(--accent-emerald)]">
