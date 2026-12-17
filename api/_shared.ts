@@ -340,11 +340,23 @@ export async function insertLeadToSupabase(
   lead: SanitizedLeadData,
   source: 'chatbot' | 'chatbot_form'
 ): Promise<{ id: string }> {
-  const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '');
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const rawUrl = process.env.SUPABASE_URL?.trim().replace(/^["']|["']$/g, '') ?? '';
+  const supabaseUrl = rawUrl.replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
+  const serviceKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim().replace(/^["']|["']$/g, '') ?? '';
 
   if (!supabaseUrl || !serviceKey) {
     throw new Error('SUPABASE_NOT_CONFIGURED');
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    apikey: serviceKey,
+    Prefer: 'return=representation',
+  };
+  // Only send Bearer token for legacy 3-part JWT service_role keys; opaque sb_secret_ keys use apikey only.
+  if (serviceKey.split('.').length === 3) {
+    headers.Authorization = `Bearer ${serviceKey}`;
   }
 
   const controller = new AbortController();
@@ -353,12 +365,7 @@ export async function insertLeadToSupabase(
   try {
     const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_leads`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: serviceKey,
-        Authorization: `Bearer ${serviceKey}`,
-        Prefer: 'return=representation',
-      },
+      headers,
       body: JSON.stringify({
         name: lead.name,
         email: lead.email,
@@ -371,13 +378,25 @@ export async function insertLeadToSupabase(
       signal: controller.signal,
     });
 
-    const rows = (await response.json()) as Array<{ id?: string }> | { message?: string };
-    if (!response.ok || !Array.isArray(rows) || !rows[0]?.id) {
-      const msg = !Array.isArray(rows) && rows?.message ? rows.message : 'Insert failed';
-      throw new Error(`SUPABASE_ERROR: ${msg}`);
+    const rawText = await response.text();
+    let parsed: unknown = null;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      parsed = null;
     }
 
-    return { id: rows[0].id };
+    if (!response.ok || !Array.isArray(parsed) || !(parsed[0] as { id?: string } | undefined)?.id) {
+      const errObj =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as { message?: string; hint?: string; details?: string })
+          : null;
+      const msg =
+        errObj?.message || errObj?.details || rawText.slice(0, 200) || 'Insert failed';
+      throw new Error(`SUPABASE_ERROR (HTTP ${response.status}): ${msg}`);
+    }
+
+    return { id: String((parsed[0] as { id: string }).id) };
   } finally {
     clearTimeout(timeoutId);
   }

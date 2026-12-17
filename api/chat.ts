@@ -320,7 +320,11 @@ export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
         const { id } = await insertLeadToSupabase(leadCheck.data, 'chatbot');
         leadSaved = true;
         toolOutcome = { saved: true, id };
-      } catch {
+      } catch (err) {
+        console.error(
+          '[chat] Supabase insert error:',
+          err instanceof Error ? err.message : 'unknown'
+        );
         toolOutcome = {
           saved: false,
           error: 'Database write failed temporarily. Suggest emailing shaileshkrrish@gmail.com directly.',
