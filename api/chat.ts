@@ -12,7 +12,14 @@ import {
   type ApiRequest,
 } from './_shared.js';
 
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'] as const;
+const GEMINI_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.8-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash',
+] as const;
+
+let cachedDiscoveredModel: string | null = null;
 
 const SAVE_VISITOR_LEAD_DECLARATION = {
   name: 'save_visitor_lead',
@@ -70,61 +77,113 @@ interface GeminiApiResponse {
   error?: { message?: string };
 }
 
+async function discoverFlashModel(apiKey: string): Promise<string | null> {
+  if (cachedDiscoveredModel) return cachedDiscoveredModel;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 8_000);
+
+  try {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      headers: { 'x-goog-api-key': apiKey },
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    const match = data.models?.find(
+      (m) =>
+        typeof m.name === 'string' &&
+        m.name.includes('flash') &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent')
+    );
+    if (!match?.name) return null;
+    cachedDiscoveredModel = match.name.replace(/^models\//, '');
+    return cachedDiscoveredModel;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function invokeGeminiModel(
+  apiKey: string,
+  model: string,
+  contents: GeminiContent[]
+): Promise<{ ok: true; data: GeminiApiResponse } | { ok: false; retryable: boolean; error: string }> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+          contents,
+          tools: [{ functionDeclarations: [SAVE_VISITOR_LEAD_DECLARATION] }],
+          generationConfig: {
+            temperature: 0.25,
+            maxOutputTokens: 600,
+          },
+        }),
+        signal: controller.signal,
+      }
+    );
+
+    const data = (await response.json()) as GeminiApiResponse;
+    if (response.ok) {
+      return { ok: true, data };
+    }
+
+    const errMsg = `${model} HTTP ${response.status}: ${data.error?.message || 'unknown'}`;
+    const retryable = response.status === 404 || response.status === 429 || response.status >= 500;
+    return { ok: false, retryable, error: errMsg };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return { ok: false, retryable: true, error: `${model} timed out` };
+    }
+    return {
+      ok: false,
+      retryable: true,
+      error: err instanceof Error ? err.message : `${model} request failed`,
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function callGemini(apiKey: string, contents: GeminiContent[]): Promise<GeminiApiResponse> {
   let lastError = 'Gemini request failed';
+  let saw404 = false;
 
-  for (const model of GEMINI_MODELS) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  const candidates = cachedDiscoveredModel
+    ? [cachedDiscoveredModel, ...GEMINI_MODELS.filter((m) => m !== cachedDiscoveredModel)]
+    : [...GEMINI_MODELS];
 
-    try {
-      const generationConfig: Record<string, unknown> = {
-        temperature: 0.25,
-        maxOutputTokens: 500,
-      };
-      if (model.startsWith('gemini-2.5')) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      }
+  for (const model of candidates) {
+    const attempt = await invokeGeminiModel(apiKey, model, contents);
+    if (attempt.ok) return attempt.data;
 
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-            contents,
-            tools: [{ functionDeclarations: [SAVE_VISITOR_LEAD_DECLARATION] }],
-            generationConfig,
-          }),
-          signal: controller.signal,
-        }
-      );
+    lastError = attempt.error;
+    if (lastError.includes('HTTP 404')) saw404 = true;
+    if (!attempt.retryable) throw new Error(lastError);
+  }
 
-      const data = (await response.json()) as GeminiApiResponse;
-      if (response.ok) {
-        return data;
-      }
-
-      lastError = `${model} HTTP ${response.status}: ${data.error?.message || 'unknown'}`;
-      if (response.status === 404 || response.status === 429 || response.status >= 500) {
-        continue;
-      }
-      throw new Error(lastError);
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : lastError;
-      if (err instanceof Error && err.name === 'AbortError') {
-        lastError = `${model} timed out`;
-        continue;
-      }
-      if (lastError.includes('HTTP 400') || lastError.includes('HTTP 401') || lastError.includes('HTTP 403')) {
-        throw new Error(lastError);
-      }
-    } finally {
-      clearTimeout(timeoutId);
+  if (saw404) {
+    const discovered = await discoverFlashModel(apiKey);
+    if (discovered && !candidates.includes(discovered)) {
+      const retry = await invokeGeminiModel(apiKey, discovered, contents);
+      if (retry.ok) return retry.data;
+      lastError = retry.error;
     }
   }
 
