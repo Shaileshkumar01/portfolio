@@ -12,8 +12,7 @@ import {
   type ApiRequest,
 } from './_shared.js';
 
-const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'] as const;
 
 const SAVE_VISITOR_LEAD_DECLARATION = {
   name: 'save_visitor_lead',
@@ -72,33 +71,64 @@ interface GeminiApiResponse {
 }
 
 async function callGemini(apiKey: string, contents: GeminiContent[]): Promise<GeminiApiResponse> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  let lastError = 'Gemini request failed';
 
-  try {
-    const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-        contents,
-        tools: [{ functionDeclarations: [SAVE_VISITOR_LEAD_DECLARATION] }],
-        generationConfig: {
-          temperature: 0.25,
-          maxOutputTokens: 450,
-        },
-      }),
-      signal: controller.signal,
-    });
+  for (const model of GEMINI_MODELS) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
 
-    const data = (await response.json()) as GeminiApiResponse;
-    if (!response.ok) {
-      throw new Error(data.error?.message || `Gemini HTTP ${response.status}`);
+    try {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.25,
+        maxOutputTokens: 500,
+      };
+      if (model.startsWith('gemini-2.5')) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+            contents,
+            tools: [{ functionDeclarations: [SAVE_VISITOR_LEAD_DECLARATION] }],
+            generationConfig,
+          }),
+          signal: controller.signal,
+        }
+      );
+
+      const data = (await response.json()) as GeminiApiResponse;
+      if (response.ok) {
+        return data;
+      }
+
+      lastError = `${model} HTTP ${response.status}: ${data.error?.message || 'unknown'}`;
+      if (response.status === 404 || response.status === 429 || response.status >= 500) {
+        continue;
+      }
+      throw new Error(lastError);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : lastError;
+      if (err instanceof Error && err.name === 'AbortError') {
+        lastError = `${model} timed out`;
+        continue;
+      }
+      if (lastError.includes('HTTP 400') || lastError.includes('HTTP 401') || lastError.includes('HTTP 403')) {
+        throw new Error(lastError);
+      }
+    } finally {
+      clearTimeout(timeoutId);
     }
-    return data;
-  } finally {
-    clearTimeout(timeoutId);
   }
+
+  throw new Error(lastError);
 }
 
 export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
@@ -240,7 +270,8 @@ export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
           : 'I could not save your details right now. Please reach out directly at shaileshkrrish@gmail.com.'),
       leadSaved,
     });
-  } catch {
+  } catch (err) {
+    console.error('[chat] Gemini upstream error:', err instanceof Error ? err.message : 'unknown');
     return res.status(502).json({
       error: 'The assistant is temporarily unavailable. Please email shaileshkrrish@gmail.com directly.',
     });

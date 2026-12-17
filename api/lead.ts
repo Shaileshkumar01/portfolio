@@ -62,7 +62,8 @@ export default async function handler(req: ApiRequest, rawRes: ServerResponse) {
   try {
     const { id } = await insertLeadToSupabase(validation.data, 'chatbot_form');
     return res.status(201).json({ ok: true, id });
-  } catch {
+  } catch (err) {
+    console.error('[lead] Supabase error:', err instanceof Error ? err.message : 'unknown');
     return res.status(502).json({
       error: 'Could not save your contact details right now. Please email shaileshkrrish@gmail.com directly.',
     });
